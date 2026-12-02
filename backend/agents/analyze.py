@@ -20,28 +20,33 @@ from services import apify
 FETCH_DELAY_SEC = 1.5
 
 
+def _ru_number(value):
+    """Format numeric values with Russian grouping and decimal separators."""
+    return f"{value:,}".replace(",", " ").replace(".", ",")
+
+
 def _format_profiles(profiles: list) -> str:
     """Собирает читаемый блок из успешно прочитанных профилей для промпта."""
     blocks = []
     for p in profiles:
         lines = [f"@{p.username}  (https://www.instagram.com/{p.username}/)"]
         if p.full_name:
-            lines.append(f"  имя: {p.full_name}")
+            lines.append(f"  name: {p.full_name}")
         if p.category:
-            lines.append(f"  категория: {p.category}")
-        lines.append(f"  подписчики: {p.followers}, постов: {p.posts}")
+            lines.append(f"  category: {p.category}")
+        lines.append(f"  followers: {_ru_number(p.followers)}, posts: {_ru_number(p.posts)}")
         if p.engagement_rate:
             lines.append(
-                f"  вовлечённость: {p.engagement_rate}% "
-                f"(≈{p.avg_likes} лайков, {p.avg_comments} комм. на пост)"
+                f"  engagement: {_ru_number(p.engagement_rate)}% "
+                f"(≈{_ru_number(p.avg_likes)} likes, {_ru_number(p.avg_comments)} comments per post)"
             )
         if p.external_url:
-            lines.append(f"  ссылка в bio: {p.external_url}")
+            lines.append(f"  bio link: {p.external_url}")
         if p.biography:
             lines.append(f"  bio: {p.biography.strip()}")
         if p.sample_captions:
             joined = " | ".join(c.replace(chr(10), " ") for c in p.sample_captions)
-            lines.append(f"  примеры подписей: {joined}")
+            lines.append(f"  sample captions: {joined}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -49,64 +54,64 @@ def _format_profiles(profiles: list) -> str:
 def _collect_apify(handles):
     """Сбор через Apify — один запуск актора на весь список. Генератор событий;
     последним yield-ит ('collected', список ProfileData)."""
-    yield {"type": "node", "name": "Сбор профилей (Apify)"}
-    yield {"type": "info", "name": "Apify: запускаю актор",
-           "text": f"instagram-profile-scraper на {len(handles)} профилей. "
-           "Актор работает на стороне Apify, это займёт 1-3 минуты…"}
+    yield {"type": "node", "name": "Collecting profiles (Apify)"}
+    yield {"type": "info", "name": "Apify: starting actor",
+           "text": f"instagram-profile-scraper for {_ru_number(len(handles))} profiles. "
+           "The Apify actor may take 1–3 minutes…"}
     try:
         by_user, raw = apify.fetch_base_profiles(handles)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Apify: {e}"}
+        yield {"type": "error", "message": f"Apify error: {e}"}
         yield ("collected", None)
         return
 
     # Диагностика: сколько записей вернул актор и какие в них поля
-    diag = f"Актор вернул {len(raw)} записей, распознано профилей: {len(by_user)}."
+    diag = f"Actor returned {_ru_number(len(raw))} records; recognized profiles: {_ru_number(len(by_user))}."
     if raw:
         first = raw[0]
         if isinstance(first, dict):
-            diag += " Поля первой записи: " + ", ".join(sorted(first.keys())[:20])
-    yield {"type": "info", "name": "Apify: диагностика", "text": diag}
+            diag += " First record fields: " + ", ".join(sorted(first.keys())[:20])
+    yield {"type": "info", "name": "Apify: diagnostics", "text": diag}
 
     collected = []
     for h in handles:
         p = by_user.get(h)
         if p and p.ok:
             collected.append(p)
-            out = f"@{h}: {p.followers} подписчиков, {p.posts} постов"
+            out = f"@{h}: {_ru_number(p.followers)} followers, {_ru_number(p.posts)} posts"
             if p.engagement_rate:
-                out += f", ER {p.engagement_rate}%"
+                out += f", ER {_ru_number(p.engagement_rate)}%"
             if p.biography:
                 out += f"\nbio: {p.biography.strip()[:200]}"
             yield {"type": "tool_result", "name": "apify", "output": out}
         else:
-            reason = p.error if p else "не вернулся из Apify"
-            yield {"type": "info", "name": f"@{h} — недоступен", "text": reason}
+            reason = p.error if p else "not returned by Apify"
+            yield {"type": "info", "name": f"@{h} — unavailable", "text": reason}
     yield ("collected", collected)
 
 
 def _collect_instaloader(handles):
     """Запасной сбор — анонимный instaloader, по одному профилю с паузой."""
-    yield {"type": "node", "name": "Сбор профилей (instaloader)"}
+    yield {"type": "node", "name": "Collecting profiles (instaloader)"}
     if LOGGED_IN:
-        yield {"type": "info", "name": "Instagram: залогинен",
-               "text": "Сбор идёт через сохранённую сессию."}
+        yield {"type": "info", "name": "Instagram: signed in",
+               "text": "Collecting through a saved session."}
     else:
-        yield {"type": "info", "name": "Instagram: анонимно",
-               "text": "Ни APIFY_TOKEN, ни сессия (IG_USERNAME) не заданы — "
-               "Instagram, скорее всего, будет отбивать запросы (429)."}
+        yield {"type": "info", "name": "Instagram: anonymous",
+               "text": "Neither APIFY_TOKEN nor an Instagram session (IG_USERNAME) is set. "
+               "Instagram may reject requests (429)."}
     collected = []
     for h in handles:
         yield {"type": "tool_call", "name": "instaloader", "args": {"username": h}}
         data = fetch_profile(h)
         if data.ok:
             collected.append(data)
-            out = f"@{h}: {data.followers} подписчиков, {data.posts} постов"
+            out = f"@{h}: {_ru_number(data.followers)} followers, {_ru_number(data.posts)} posts"
             if data.biography:
                 out += f"\nbio: {data.biography.strip()[:200]}"
             yield {"type": "tool_result", "name": "instaloader", "output": out}
         else:
-            yield {"type": "info", "name": f"@{h} — недоступен", "text": data.error}
+            yield {"type": "info", "name": f"@{h} — unavailable", "text": data.error}
         time.sleep(FETCH_DELAY_SEC)
     yield ("collected", collected)
 
@@ -117,16 +122,16 @@ def run(model: str):
     sheet_gid = os.environ.get("SHEET_GID", "0")
 
     # 1. Подключение к таблице
-    yield {"type": "node", "name": "Подключение к таблице"}
+    yield {"type": "node", "name": "Connecting to Google Sheet"}
     try:
         handles = fetch_handles(sheet_id, sheet_gid)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Не удалось прочитать таблицу: {e}"}
+        yield {"type": "error", "message": f"Could not read Google Sheet: {e}"}
         return
     yield {
         "type": "tool_result",
         "name": "google_sheet",
-        "output": f"Найдено {len(handles)} ников: " + ", ".join("@" + h for h in handles),
+        "output": f"Found {_ru_number(len(handles))} handles: " + ", ".join("@" + h for h in handles),
     }
 
     # 2. Сбор профилей — Apify приоритетнее, instaloader как запасной
@@ -140,28 +145,28 @@ def run(model: str):
 
     yield {
         "type": "info",
-        "name": "Сбор завершён",
-        "text": f"Прочитано {len(collected)} из {len(handles)} профилей "
-        f"(недоступно: {len(handles) - len(collected)}).",
+        "name": "Collection complete",
+        "text": f"Read {_ru_number(len(collected))} of {_ru_number(len(handles))} profiles "
+        f"(unavailable: {_ru_number(len(handles) - len(collected))}).",
     }
 
     if not collected:
-        yield {"type": "error", "message": "Ни один профиль не удалось прочитать. "
-               "Проверьте APIFY_TOKEN, либо повторите позже."}
+        yield {"type": "error", "message": "Could not read any profiles. "
+               "Check APIFY_TOKEN or try again later."}
         return
 
     # 3. Синтез портрета через Claude
-    yield {"type": "node", "name": "Синтез портрета (Claude)"}
+    yield {"type": "node", "name": "Building ideal blogger profile (Claude)"}
     user_prompt = ANALYZE_USER.format(
         collected=len(collected), total=len(handles),
         profiles=_format_profiles(collected),
     )
-    yield {"type": "info", "name": "📋 Промпт (system)", "text": ANALYZE_SYSTEM}
-    yield {"type": "info", "name": "📋 Промпт (запрос)", "text": user_prompt}
+    yield {"type": "info", "name": "📋 System prompt", "text": ANALYZE_SYSTEM}
+    yield {"type": "info", "name": "📋 User prompt", "text": user_prompt}
     try:
         report, usage = synthesize_portrait(model, collected, len(handles))
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Claude API: {e}"}
+        yield {"type": "error", "message": f"Claude API error: {e}"}
         return
     yield {"type": "final", "report": report, "usage": usage}
 

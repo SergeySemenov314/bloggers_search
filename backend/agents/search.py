@@ -13,7 +13,7 @@ import anthropic
 from prompts import SEARCH_SYSTEM, SEARCH_USER
 from services.sheet import fetch_handles
 from services import apify
-from agents.analyze import _format_profiles, synthesize_portrait
+from agents.analyze import _format_profiles, _ru_number, synthesize_portrait
 
 # Нишевые хэштеги (из портрета базы): маркетплейс-находки, женский стиль, WB/Ozon.
 HASHTAGS = [
@@ -61,36 +61,36 @@ def run(model: str, portrait: str | None = None):
     sheet_gid = os.environ.get("SHEET_GID", "0")
 
     # 1. Таблица
-    yield {"type": "node", "name": "Подключение к таблице"}
+    yield {"type": "node", "name": "Connecting to Google Sheet"}
     try:
         handles = fetch_handles(sheet_id, sheet_gid)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Не удалось прочитать таблицу: {e}"}
+        yield {"type": "error", "message": f"Could not read Google Sheet: {e}"}
         return
 
     # 2. Данные базы (из кэша Apify — бесплатно)
-    yield {"type": "node", "name": "Загрузка базы (кэш Apify)"}
+    yield {"type": "node", "name": "Loading source database (Apify cache)"}
     if not apify.has_token():
-        yield {"type": "error", "message": "Не задан APIFY_TOKEN — этап 2 использует Apify."}
+        yield {"type": "error", "message": "APIFY_TOKEN is not set; stage 2 requires Apify."}
         return
     try:
         base_by_user, base_raw = apify.fetch_base_profiles(handles)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Apify (база): {e}"}
+        yield {"type": "error", "message": f"Apify error (source database): {e}"}
         return
     base_ok = [p for p in base_by_user.values() if p.ok]
-    yield {"type": "info", "name": "База загружена",
-           "text": f"Профилей базы с данными: {len(base_ok)}."}
+    yield {"type": "info", "name": "Source database loaded",
+           "text": f"Profiles with data: {_ru_number(len(base_ok))}."}
 
     # 3. Кандидаты — поиск по нишевым хэштегам
-    yield {"type": "node", "name": "Поиск кандидатов по хэштегам (Apify)"}
-    yield {"type": "info", "name": "Хэштеги",
-           "text": "Ищу авторов постов по: " + ", ".join("#" + h for h in HASHTAGS)
-           + " (из кэша либо ~1-2 мин)…"}
+    yield {"type": "node", "name": "Finding candidates by hashtag (Apify)"}
+    yield {"type": "info", "name": "Hashtags",
+           "text": "Searching post authors for: " + ", ".join("#" + h for h in HASHTAGS)
+           + " (cached or approximately 1–2 minutes)…"}
     try:
         posts = apify.fetch_hashtag_posts(HASHTAGS, POSTS_PER_HASHTAG)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Apify (хэштеги): {e}"}
+        yield {"type": "error", "message": f"Apify error (hashtags): {e}"}
         return
     # Исключаем всех, кто уже в нашей базе (и по нику из таблицы, и по факту
     # спарсенных профилей) — нормализуем @ и регистр, чтобы ничего не просочилось.
@@ -98,8 +98,8 @@ def run(model: str, portrait: str | None = None):
     exclude = {norm(h) for h in handles} | {norm(p.username) for p in base_ok}
     counter = _candidates_from_posts(posts, exclude)
     if not counter:
-        yield {"type": "error", "message": "По хэштегам не нашлось кандидатов. "
-               "Попробуйте другие хэштеги."}
+        yield {"type": "error", "message": "No candidates found for these hashtags. "
+               "Try different hashtags."}
         return
 
     # Журнал показанных: исключаем уже выданных в прошлых прогонах, чтобы курсор
@@ -123,25 +123,24 @@ def run(model: str, portrait: str | None = None):
     if not top and shown:
         apify.reset_shown()
         shown = set()
-        yield {"type": "info", "name": "Журнал сброшен",
-               "text": "Все закэшированные авторы уже показывались — "
-               "начинаю цикл заново."}
+        yield {"type": "info", "name": "Candidate history reset",
+               "text": "All cached authors have been shown; starting again."}
         top = _pick_top(exclude)
     preview = ", ".join(f"@{u}×{counter[u]}" for u in top[:10])
     yield {"type": "tool_result", "name": "hashtag_search",
-           "output": f"Постов собрано: {len(posts)}. Уникальных авторов: "
-           f"{len(counter)}. После отсева магазинов беру топ-{len(top)} по "
-           f"частоте:\n{preview}"}
+           "output": f"Posts collected: {_ru_number(len(posts))}. Unique authors: "
+           f"{_ru_number(len(counter))}. After excluding stores, selecting the top "
+           f"{_ru_number(len(top))} by frequency:\n{preview}"}
 
     # 4. Добор данных по кандидатам (Apify, кэшируется)
-    yield {"type": "node", "name": "Добор данных по кандидатам (Apify)"}
+    yield {"type": "node", "name": "Collecting candidate details (Apify)"}
     yield {"type": "info", "name": "Apify",
-           "text": f"Собираю данные по {len(top)} кандидатам "
-           "(из кэша либо ~1-2 мин)…"}
+           "text": f"Collecting data for {_ru_number(len(top))} candidates "
+           "(cached or approximately 1–2 minutes)…"}
     try:
         cand_by_user, _ = apify.fetch_profiles(top)
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Apify (кандидаты): {e}"}
+        yield {"type": "error", "message": f"Apify error (candidates): {e}"}
         return
     # Гарантированно исключаем тех, кто уже в базе (страховка поверх отсева выше)
     scraped = [p for p in cand_by_user.values()
@@ -151,30 +150,30 @@ def run(model: str, portrait: str | None = None):
                   if p.followers >= MIN_FOLLOWERS and p.posts >= MIN_POSTS]
     passed = {p.username for p in candidates}
     for p in scraped:
-        out = f"@{p.username}: {p.followers} подписчиков"
+        out = f"@{p.username}: {_ru_number(p.followers)} followers"
         if p.engagement_rate:
-            out += f", ER {p.engagement_rate}%"
+            out += f", ER {_ru_number(p.engagement_rate)}%"
         if p.username not in passed:
-            out += "  — отсеян (мелкий/неактивный)"
+            out += "  — excluded (small or inactive)"
         yield {"type": "tool_result", "name": "apify", "output": out}
     if not candidates:
         candidates = scraped  # фильтр убрал всех — отдаём что есть
     if not candidates:
-        yield {"type": "error", "message": "Ни по одному кандидату не удалось "
-               "получить данные. Повторите позже."}
+        yield {"type": "error", "message": "Could not retrieve data for any candidate. "
+               "Try again later."}
         return
 
     # 5. Портрет: из этапа 1 или синтезируем на месте
     if not portrait or not portrait.strip():
-        yield {"type": "node", "name": "Портрет не передан — синтезирую"}
+        yield {"type": "node", "name": "No profile supplied; building one"}
         try:
             portrait, _ = synthesize_portrait(model, base_ok, len(handles))
         except Exception as e:  # noqa: BLE001
-            yield {"type": "error", "message": f"Ошибка Claude (портрет): {e}"}
+            yield {"type": "error", "message": f"Claude error (profile): {e}"}
             return
 
     # 6. Отбор Claude
-    yield {"type": "node", "name": "Отбор кандидатов (Claude)"}
+    yield {"type": "node", "name": "Selecting candidates (Claude)"}
     client = anthropic.Anthropic(
         api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=90.0, max_retries=1
     )
@@ -182,8 +181,8 @@ def run(model: str, portrait: str | None = None):
         portrait=portrait.strip(),
         candidates=_format_profiles(candidates),
     )
-    yield {"type": "info", "name": "📋 Промпт (system)", "text": SEARCH_SYSTEM}
-    yield {"type": "info", "name": "📋 Промпт (запрос)", "text": user_prompt}
+    yield {"type": "info", "name": "📋 System prompt", "text": SEARCH_SYSTEM}
+    yield {"type": "info", "name": "📋 User prompt", "text": user_prompt}
     try:
         with client.messages.stream(
             model=model,
@@ -193,7 +192,7 @@ def run(model: str, portrait: str | None = None):
         ) as stream:
             msg = stream.get_final_message()
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": f"Ошибка Claude API: {e}"}
+        yield {"type": "error", "message": f"Claude API error: {e}"}
         return
 
     report = "".join(b.text for b in msg.content if b.type == "text")

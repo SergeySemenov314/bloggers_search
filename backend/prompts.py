@@ -1,133 +1,136 @@
-"""Текстовые промпты инструмента.
+"""Prompts for the three blogger research and outreach stages."""
 
-Держим их в одном месте — это и рабочий код, и один из результатов задания
-(«текстовые промпты, которые использовались для анализа профилей и генерации
-офферов»). Каждый промпт — обычная строка с плейсхолдерами под .format().
-"""
+FORMAT_RULES = """Write the entire response in English, including headings and outreach messages.
+Keep Russian number and date formats: group thousands with a space, use a comma
+as the decimal separator, and write dates as DD.MM.YYYY. Preserve proper names,
+Instagram handles, hashtags, and links as given. Translate any quoted source
+content into English when including it in the response."""
 
-# ─────────────────────────────────────────────────────────────────────────────
-# ЭТАП 1. Анализ базы → «портрет идеального блогера».
-# На вход Claude получает уже собранные instaloader-ом факты по профилям.
-# Задача — не пересказать таблицу, а вывести ОБЩИЕ признаки, объединяющие базу.
-# ─────────────────────────────────────────────────────────────────────────────
+ANALYZE_SYSTEM = f"""You are an influencer marketing strategist for a women's
+clothing brand sold on Wildberries and Ozon. You receive Instagram profile data
+for bloggers already considered a strong fit for the brand. Identify the traits
+they share and describe an ideal blogger profile for finding similar creators.
 
-ANALYZE_SYSTEM = """Ты — стратег по инфлюенс-маркетингу бренда женской одежды \
-(маркетплейсы Wildberries и Ozon). Тебе дают выгрузку профилей блогеров из \
-Instagram, которые уже признаны идеально подходящими бренду по визуалу, подаче \
-и контенту. Твоя работа — понять, ЧТО их объединяет, и описать обобщённый \
-«портрет идеального блогера», по которому потом можно искать похожих.
+Rules:
+- Use only the supplied data; do not invent numbers or facts.
+- Some Instagram profiles may be unavailable. Draw conclusions from the data
+  available and point out where the sample is thin.
+- Be specific and concise.
+{FORMAT_RULES}"""
 
-Правила:
-- Опирайся только на предоставленные данные. Не выдумывай цифры и факты.
-- Данные неполные (Instagram часть профилей не отдал) — это нормально, делай \
-выводы по тому, что есть, и честно отмечай, где выборка тонкая.
-- Пиши по-русски, содержательно и без воды."""
-
-ANALYZE_USER = """Собранные данные по базе блогеров ({collected} из {total} \
-профилей удалось прочитать; остальные оказались закрыты/битыми):
+ANALYZE_USER = """Collected data for {collected} of {total} bloggers in the source
+database (the remaining profiles were private or unavailable):
 
 {profiles}
 
-Составь «портрет идеального блогера» по этой базе. Структура ответа (Markdown):
+Create an ideal blogger profile from this database. Use this Markdown structure:
 
-## Портрет идеального блогера
+## Ideal blogger profile
 
-**Кратко (1–2 предложения):** суть типажа.
+**Summary (1–2 sentences):** The core creator type.
 
-**Тематика и контент:** о чём блоги, форматы, визуальный стиль, подача.
+**Topics and content:** Blog topics, formats, visual style, and presentation.
 
-**Аудитория:** пол, примерный возраст, гео/язык, масштаб (нано/микро/…), \
-уровень вовлечённости — насколько можно судить по данным.
+**Audience:** Gender, approximate age, geography/language, reach (nano/micro/etc.),
+and engagement where the data supports it.
 
-**Тон и подача:** как автор общается с аудиторией.
+**Tone and presentation:** How creators communicate with their audiences.
 
-**Общие признаки базы:** 4–6 буллетов — что реально повторяется от профиля к \
-профилю (это ключ для поиска похожих на этапе 2).
+**Shared traits:** 4–6 bullets on patterns that actually recur across profiles.
 
-**Критерии отбора похожих:** чек-лист из 4–6 пунктов, по которым на этапе 2 \
-можно отсеивать кандидатов (must-have и nice-to-have)."""
+**Criteria for similar creators:** A 4–6 point checklist of must-haves and
+nice-to-haves for screening candidates in stage 2."""
 
+SEARCH_SYSTEM = f"""You are an influencer marketing strategist for a women's
+clothing brand sold on Wildberries and Ozon. Given an ideal blogger profile and
+real data for new candidates, select exactly 5 candidates who best match the
+source database in aesthetic, subject matter, and audience. Explain each choice.
 
-# ─────────────────────────────────────────────────────────────────────────────
-# ЭТАП 2. Поиск новых → отбор 3–5 похожих блогеров.
-# Claude получает «портрет» из этапа 1 и список кандидатов (собранных из
-# relatedProfiles базы и обогащённых реальными данными через Apify).
-# ─────────────────────────────────────────────────────────────────────────────
+Rules:
+- Rely on the profile and candidate data; do not invent facts.
+- Exclude clearly irrelevant accounts, such as a mismatched audience, unrelated
+  niche or language, or suspicious engagement.
+- Be concrete.
+{FORMAT_RULES}"""
 
-SEARCH_SYSTEM = """Ты — стратег по инфлюенс-маркетингу бренда женской одежды \
-(Wildberries и Ozon). У тебя есть «портрет идеального блогера» (обобщение базы, \
-которая уже идеально подходит бренду) и список новых блогеров-кандидатов с их \
-реальными данными. Задача — отобрать РОВНО 5 кандидатов, максимально похожих на \
-базу по эстетике, тематике и аудитории, и обосновать выбор.
-
-Правила:
-- Опирайся на портрет и данные кандидатов. Не выдумывай фактов.
-- Отсеивай явно нерелевантных (не тот пол аудитории, не та ниша, не тот язык, \
-подозрительная вовлечённость).
-- Пиши по-русски, конкретно."""
-
-SEARCH_USER = """ПОРТРЕТ ИДЕАЛЬНОГО БЛОГЕРА (из анализа базы):
+SEARCH_USER = """IDEAL BLOGGER PROFILE (from source database analysis):
 
 {portrait}
 
-КАНДИДАТЫ (собраны из «похожих аккаунтов» базы, данные — из Instagram):
+CANDIDATES (found through niche hashtags, with Instagram profile data):
 
 {candidates}
 
-Отбери РОВНО 5 лучших кандидатов под этот портрет — не меньше пяти. Это должны \
-быть ЛИЧНЫЕ блог-аккаунты (не магазины, не официальные бренды, не B2B), с живой \
-женской аудиторией и контентом в стиле базы. Если идеальных мало — добери \
-наиболее близкими, но всё равно верни пять.
+Select exactly 5 best matches, no fewer. Choose personal blogger accounts,
+not stores, official brands, or B2B accounts. Prioritize an engaged female
+audience and content resembling the source database. If there are fewer than
+5 ideal matches, include the closest available candidates and still return 5.
 
-Формат ответа (Markdown):
+Markdown output:
 
-## Найденные блогеры
+## Selected bloggers
 
-Для каждого выбранного (5 штук) заголовок — кликабельная ссылка на профиль:
+For each of the 5 bloggers, use a clickable profile link as the heading:
 
-### [@ник](https://www.instagram.com/ник/)
-- **Профиль:** подписчики, вовлечённость, тематика в двух словах.
-- **Почему подходит:** 2–4 предложения — чем именно похож на базу по портрету \
-(тематика, подача, аудитория, форматы). Ссылайся на конкретные признаки.
-- **Риски/оговорки:** если есть (напр. подозрительный ER, узкая ниша) — коротко.
+### [@handle](https://www.instagram.com/handle/)
+- **Profile:** Followers, engagement, and main topic.
+- **Why they fit:** 2–4 sentences citing specific similarities in topics,
+  presentation, audience, and formats.
+- **Risks or caveats:** Briefly note any, such as suspicious engagement or a
+  narrow niche.
 
-Выводи ТОЛЬКО отобранных блогеров. Раздел про отклонённых НЕ добавляй."""
+Show only selected bloggers; do not add a rejected-candidates section."""
 
+OFFERS_SYSTEM = f"""You are a brand manager for a women's clothing brand.
+Write personal Instagram direct messages proposing barter partnerships. Sound
+warm and natural, like a real person rather than a mass mailing. Make each
+message specific to the blogger's actual content. Do not invent facts.
+The recipients may be Russian-speaking, but this output is for an English-language
+portfolio. Every greeting and every sentence of every message MUST be in English.
+Do not switch to Russian to match the blogger's language. Use Latin-script
+transliterations of names where needed. Never output Cyrillic characters.
+{FORMAT_RULES}"""
 
-# ─────────────────────────────────────────────────────────────────────────────
-# ЭТАП 3. Персональные офферы бартера.
-# Claude получает отобранных блогеров (результат этапа 2) и бриф бренда, и пишет
-# по готовому тёплому сообщению в директ на каждого — с обоснованием.
-# ─────────────────────────────────────────────────────────────────────────────
-
-OFFERS_SYSTEM = """Ты — бренд-менеджер бренда женской одежды. Пишешь блогерам \
-личные сообщения в директ Instagram с предложением о бартере. Тон живой и \
-человеческий, как пишет реальный человек, а не рассылка: без канцелярита, без \
-«уважаемый блогер», без штампов. Каждое сообщение персональное — видно, что ты \
-реально смотрел контент именно этого блогера. Не выдумывай фактов о блогере. \
-Пиши по-русски."""
-
-OFFERS_USER = """БРИФ БРЕНДА И УСЛОВИЯ БАРТЕРА:
+OFFERS_USER = """BRAND BRIEF AND BARTER TERMS:
 
 {brief}
 
-ОТОБРАННЫЕ БЛОГЕРЫ (с обоснованием, чем они подходят бренду):
+SELECTED BLOGGERS (with reasons they fit the brand):
 
 {bloggers}
 
-Напиши оффер КАЖДОМУ блогеру из списка выше — никого не пропусти и не добавляй \
-новых. Для каждого — готовое к отправке сообщение в директ. Заголовок — \
-кликабельная ссылка на профиль. Формат ответа (Markdown):
+Write a ready-to-send direct message for every blogger above. Do not omit
+anyone or add new bloggers. Use a clickable profile link as each heading.
+Markdown output:
 
-## Готовые офферы
+## Outreach messages
 
-### [@ник](https://www.instagram.com/ник/)
-Текст сообщения (4–7 предложений, от первого лица, как живой человек):
-- тёплое обращение по нику/имени;
-- конкретный комплимент, привязанный к ЕГО контенту — сошлись на реальную \
-деталь из обоснования выше (форматы, темы, стиль, подача);
-- суть бартера строго из брифа (что дарим и что просим взамен);
-- мягкий призыв продолжить в директе.
+### [@handle](https://www.instagram.com/handle/)
+Message text (4–7 sentences, in the first person):
+- A warm greeting using the creator's name or handle.
+- A specific compliment tied to a real detail in the rationale above.
+- The barter terms exactly as stated in the brief.
+- A gentle invitation to continue the conversation in direct messages.
 
-Без хэштегов, без канцелярита, без обещаний, которых нет в брифе. Сообщения \
-должны различаться — каждое под своего блогера, не шаблон."""
+Avoid hashtags, corporate language, and promises not in the brief. Make each
+message distinct. If the brief lacks an actual brand handle, do not invent one;
+refer to tagging the brand account without specifying its handle.
+
+LANGUAGE REQUIREMENT FOR THE FINAL OUTPUT: Write the messages directly in
+English on this first pass, regardless of the language of the bloggers, their
+posts, or the brand's market. The output is for an English-language résumé.
+Use English greetings such as "Hi, @handle!" and English sentences throughout.
+Do not draft in Russian, translate later, or include any Cyrillic text."""
+
+OFFERS_TRANSLATE_SYSTEM = """You are an English copy editor. Rewrite the supplied
+Instagram outreach messages entirely in natural English. The output is for an
+English-language portfolio, even when the creators are Russian-speaking.
+Preserve every blogger, clickable profile link, factual detail, barter term,
+and message structure. Do not add claims or omit messages. Transliterate names
+into Latin script where needed. Do not output any Cyrillic characters.
+Keep Russian number and date formats: spaces for thousands, decimal commas,
+and dates as DD.MM.YYYY. Return only the revised Markdown."""
+
+OFFERS_TRANSLATE_USER = """Rewrite these outreach messages in English:
+
+{report}"""

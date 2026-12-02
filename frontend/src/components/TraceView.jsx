@@ -13,15 +13,15 @@ function StepIcon({ type }) {
 }
 
 const RESOLUTION_LABEL = {
-  refund: "Возврат средств",
-  exchange: "Обмен размера",
-  reject: "Отказ",
-  escalate: "Эскалация оператору",
+  refund: "Refund",
+  exchange: "Size exchange",
+  reject: "Rejected",
+  escalate: "Escalated to support",
 };
 
 export default function TraceView({ trace = [], running }) {
   if (!trace.length && !running) {
-    return <p className="muted">Запустите агента, чтобы увидеть его шаги.</p>;
+    return <p className="muted">Run the agent to see its steps.</p>;
   }
 
   return (
@@ -33,21 +33,21 @@ export default function TraceView({ trace = [], running }) {
             {ev.type === "node" && <span className="node-name">{ev.name}</span>}
             {ev.type === "tool_call" && (
               <span>
-                Вызов инструмента <code>{ev.name}</code>
+                Tool call <code>{ev.name}</code>
               </span>
             )}
             {ev.type === "tool_result" && (
               <span>
-                Результат <code>{ev.name}</code>
+                Result <code>{ev.name}</code>
               </span>
             )}
             {ev.type === "decision" && (
               <span>
-                Решение: <b>{RESOLUTION_LABEL[ev.resolution] || ev.resolution}</b>
+                Decision: <b>{RESOLUTION_LABEL[ev.resolution] || ev.resolution}</b>
               </span>
             )}
             {ev.type === "info" && <span className="node-name">{ev.name}</span>}
-            {ev.type === "error" && <span>Ошибка</span>}
+            {ev.type === "error" && <span>Error</span>}
           </div>
 
           {ev.type === "tool_call" && (
@@ -64,7 +64,7 @@ export default function TraceView({ trace = [], running }) {
 
       {running && (
         <div className="step step-pending">
-          <span className="step-icon spin">⏳</span> Агент работает…
+          <span className="step-icon spin">⏳</span> Agent is working…
         </div>
       )}
     </div>

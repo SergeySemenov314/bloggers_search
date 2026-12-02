@@ -67,9 +67,9 @@ def fetch_profile(username: str, want_captions: int = 3) -> ProfileData:
     try:
         p = instaloader.Profile.from_username(_loader.context, username)
     except instaloader.exceptions.ProfileNotExistsException:
-        return ProfileData(username=username, ok=False, error="профиль не найден")
+        return ProfileData(username=username, ok=False, error="profile not found")
     except instaloader.exceptions.LoginRequiredException:
-        return ProfileData(username=username, ok=False, error="Instagram требует вход (лимит/защита)")
+        return ProfileData(username=username, ok=False, error="Instagram sign-in required (rate limit or protection)")
     except Exception as e:  # noqa: BLE001 — сеть/лимиты/редкие случаи
         return ProfileData(username=username, ok=False, error=f"{type(e).__name__}: {e}")
 

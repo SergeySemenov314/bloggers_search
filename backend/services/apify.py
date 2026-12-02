@@ -175,7 +175,7 @@ def _run_actor(actor: str, payload: dict, cache_file: str = _CACHE_FILE) -> list
         raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:400]}")
     items = resp.json()
     if not isinstance(items, list):
-        raise RuntimeError(f"Неожиданный ответ Apify: {str(items)[:400]}")
+        raise RuntimeError(f"Unexpected Apify response: {str(items)[:400]}")
     _cache_save(key, items, cache_file)
     return items
 

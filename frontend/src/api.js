@@ -34,7 +34,7 @@ async function streamAgent(path, body, onEvent) {
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`Ошибка запроса: ${res.status}`);
+    throw new Error(`Request failed: ${res.status}`);
   }
 
   const reader = res.body.getReader();

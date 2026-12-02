@@ -11,23 +11,26 @@ import TraceView from "./components/TraceView.jsx";
 
 // модель зафиксирована на Haiku 4.5 (дёшево); выбор модели в интерфейсе убран
 const MODEL = "claude-haiku-4-5";
+const SHEET_URL = "https://docs.google.com/spreadsheets/d/1LANaO1y2yOw32rIDTKsQ47q0KplnmPwf1FJlARLTBuw/edit?gid=0#gid=0";
+const numberFormat = new Intl.NumberFormat("ru-RU");
+const costFormat = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 5, maximumFractionDigits: 5 });
 
 const AGENTS = [
-  { id: "analyze", name: "🔍 Анализ базы" },
-  { id: "search", name: "🧭 Поиск новых" },
-  { id: "offers", name: "✉️ Офферы" },
+  { id: "analyze", name: "🔍 Analyze database" },
+  { id: "search", name: "🧭 Find new bloggers" },
+  { id: "offers", name: "✉️ Outreach messages" },
 ];
 
 const RESULT_TITLE = {
-  analyze: "Портрет идеального блогера",
-  search: "Найденные блогеры",
-  offers: "Готовые офферы",
+  analyze: "Ideal blogger profile",
+  search: "Selected bloggers",
+  offers: "Outreach messages",
 };
 
 // Бриф бренда по умолчанию (можно править прямо в интерфейсе).
-const DEFAULT_BRIEF = `Бренд: LD LATTE (LDLATTE) — женская одежда, продаётся на Wildberries. Instagram: @ldlatte.
-Стиль: женственные элегантные образы — костюмы-двойки, шорты, юбки, топы и корсеты, комплекты из льна, твида и атласа. Европейская эстетика, чистая подача. Ценник ~1500–4500 ₽.
-Бартер: бесплатно отправляем комплект на выбор (1–2 вещи из актуальной коллекции) в обмен на 1 reels + 2 stories с отметкой @ldlatte и артикулами товаров. Одежда остаётся у блогера.`;
+const DEFAULT_BRIEF = `Brand: Women's clothing sold on Wildberries.
+Style: Feminine, elegant outfits — matching sets, shorts, skirts, tops, corsets, linen, tweed, and satin. European aesthetic and clean presentation. Price range: 1 500–4 500 ₽.
+Barter: We send a set of the blogger's choice (1–2 items from the current collection) free of charge in exchange for 1 Reel and 2 Stories tagging the brand account and including product codes. The blogger keeps the clothes.`;
 
 // ссылки в результатах открываем в новой вкладке (node из props отбрасываем —
 // это служебное поле react-markdown, в DOM ему не место)
@@ -54,7 +57,7 @@ const stripTopHeading = (md) => {
 const empty = () => ({ analyze: null, search: null, offers: null });
 
 // сохранение результатов между перезагрузками/переходами
-const LS_KEY = "bloggers_search_state_v1";
+const LS_KEY = "bloggers_search_state_v2";
 const loadSaved = () => {
   try {
     return JSON.parse(localStorage.getItem(LS_KEY)) || {};
@@ -115,6 +118,9 @@ export default function App() {
   const result = reports[agent];
   const running = runningAgent !== null;
   const cost = usage ? estimateCost(model, usage) : 0;
+  const canRetryOffers = Boolean(
+    reports.search && (/[А-Яа-яЁё]/.test(reports.offers) || errors.offers)
+  );
 
   // Прогон одного этапа: стримит, пишет состояние, возвращает итоговый отчёт.
   function runStage(a, extra) {
@@ -188,27 +194,49 @@ export default function App() {
     }
   }
 
+  async function regenerateOffers() {
+    if (running || !reports.search) return;
+    setAgent("offers");
+    setCompleted((c) => ({ ...c, offers: false }));
+    try {
+      const result = await runStage("offers", { bloggers: reports.search });
+      if (!result.err) setCompleted((c) => ({ ...c, offers: true }));
+    } finally {
+      setRunningAgent(null);
+    }
+  }
+
   return (
     <>
       <header className="header">
         <span className="header-emoji">🔍</span>
         <div className="header-text">
-          <h1>Поиск блогеров для бартера — LD LATTE</h1>
-          <p className="muted">Анализ базы → поиск похожих → офферы</p>
+          <h1>Find bloggers for barter partnerships</h1>
+          <p className="muted">Analyze database → find similar bloggers → draft outreach</p>
         </div>
       </header>
 
       <div className="app">
+        <section className="source-card" aria-label="Blogger source">
+          <div>
+            <h2>Source: Google Sheet</h2>
+            <p>Bloggers in the starting database are taken from this spreadsheet.</p>
+          </div>
+          <a href={SHEET_URL} target="_blank" rel="noopener noreferrer">
+            Open Google Sheet <span aria-hidden="true">↗</span>
+          </a>
+        </section>
+
         {/* Верхняя панель: запуск всего процесса */}
         <div className="runbar">
           <button className="run-btn" onClick={runAll} disabled={running}>
             {running ? (
               <>
                 <span className="spinner" />
-                Выполняется…
+                Running…
               </>
             ) : (
-              "▶ Запустить весь процесс"
+              "▶ Run all stages"
             )}
           </button>
         </div>
@@ -237,50 +265,54 @@ export default function App() {
           <aside className="panel controls">
             {agent === "analyze" && (
               <>
-                <h2>🔍 Анализ базы</h2>
+                <h2>🔍 Analyze database</h2>
                 <p className="muted small">
-                  Инструмент подключается к Google-таблице, собирает данные
-                  профилей через Apify и формирует портрет идеального блогера.
+                  Collects profile data from the source Google Sheet via Apify to
+                  build an ideal blogger profile.
                 </p>
               </>
             )}
 
             {agent === "search" && (
               <>
-                <h2>🧭 Поиск новых</h2>
+                <h2>🧭 Find new bloggers</h2>
                 <p className="muted small">
-                  По портрету из этапа 1 находит похожих блогеров (по нишевым
-                  хэштегам) и отбирает 5 лучших с обоснованием.
+                  Uses the profile from stage 1 to find similar bloggers through
+                  niche hashtags and selects the 5 best matches with reasons.
                 </p>
               </>
             )}
 
             {agent === "offers" && (
               <>
-                <h2>✉️ Офферы</h2>
+                <h2>✉️ Outreach messages</h2>
                 <p className="muted small">
-                  На каждого блогера из этапа 2 — тёплое персональное сообщение
-                  о бартере с обоснованием.
+                  Drafts a personal barter message for each blogger selected in stage 2.
                 </p>
                 <label>
-                  Бриф бренда и условия бартера
+                  Brand brief and barter terms
                   <textarea
                     rows="8"
                     value={brief}
                     onChange={(e) => setBrief(e.target.value)}
                   />
                 </label>
+                {canRetryOffers && (
+                  <button className="run-btn" onClick={regenerateOffers} disabled={running}>
+                    Regenerate English messages
+                  </button>
+                )}
               </>
             )}
 
             {usage && (
               <div className="usage">
                 <div>
-                  Токены: <b>{usage.input_tokens}</b> вход /{" "}
-                  <b>{usage.output_tokens}</b> выход
+                  Tokens: <b>{numberFormat.format(usage.input_tokens)}</b> input /{" "}
+                  <b>{numberFormat.format(usage.output_tokens)}</b> output
                 </div>
                 <div>
-                  Стоимость этапа: <b>${cost.toFixed(5)}</b>
+                  Stage cost: <b>${costFormat.format(cost)}</b>
                 </div>
               </div>
             )}
@@ -288,7 +320,7 @@ export default function App() {
 
           {/* Трейс шагов */}
           <section className="panel">
-            <h2>Ход работы агента</h2>
+            <h2>Agent activity</h2>
             <TraceView trace={trace} running={runningAgent === agent} />
           </section>
 
@@ -303,7 +335,7 @@ export default function App() {
                 </ReactMarkdown>
               </div>
             ) : (
-              !error && <p className="muted">Результат появится здесь.</p>
+              !error && <p className="muted">The result will appear here.</p>
             )}
           </section>
         </div>

@@ -53,9 +53,9 @@ class OffersRequest(BaseModel):
 @app.get("/api/agents")
 def list_agents():
     return [
-        {"id": "analyze", "name": "🔍 Анализ базы"},
-        {"id": "search", "name": "🧭 Поиск новых"},
-        {"id": "offers", "name": "✉️ Офферы"},
+        {"id": "analyze", "name": "🔍 Analyze database"},
+        {"id": "search", "name": "🧭 Find new bloggers"},
+        {"id": "offers", "name": "✉️ Outreach messages"},
     ]
 
 
