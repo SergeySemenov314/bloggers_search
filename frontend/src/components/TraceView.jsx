@@ -1,3 +1,4 @@
+import { useLang } from "../i18n";
 // Живая визуализация цикла агента: шаги трейса.
 
 function StepIcon({ type }) {
@@ -12,16 +13,42 @@ function StepIcon({ type }) {
   return <span className="step-icon">{map[type] || "•"}</span>;
 }
 
-const RESOLUTION_LABEL = {
-  refund: "Refund",
-  exchange: "Size exchange",
-  reject: "Rejected",
-  escalate: "Escalated to support",
+
+// Подписи шагов на двух языках: трейс видит пользователь, а не только разработчик.
+const LABELS = {
+  ru: {
+    empty: "Запустите агента, чтобы увидеть шаги.",
+    toolCall: "Вызов инструмента",
+    toolResult: "Результат от",
+    decision: "Решение:",
+    error: "Ошибка",
+    resolution: {
+      refund: "Возврат средств",
+      exchange: "Обмен размера",
+      reject: "Отказ",
+      escalate: "Передано оператору",
+    },
+  },
+  en: {
+    empty: "Run the agent to see its steps.",
+    toolCall: "Tool call",
+    toolResult: "Result",
+    decision: "Decision:",
+    error: "Error",
+    resolution: {
+      refund: "Refund",
+      exchange: "Size exchange",
+      reject: "Rejected",
+      escalate: "Escalated to support",
+    },
+  },
 };
 
 export default function TraceView({ trace = [], running }) {
+  const { lang } = useLang();
+  const L = LABELS[lang] || LABELS.en;
   if (!trace.length && !running) {
-    return <p className="muted">Run the agent to see its steps.</p>;
+    return <p className="muted">{L.empty}</p>;
   }
 
   return (
@@ -33,21 +60,21 @@ export default function TraceView({ trace = [], running }) {
             {ev.type === "node" && <span className="node-name">{ev.name}</span>}
             {ev.type === "tool_call" && (
               <span>
-                Tool call <code>{ev.name}</code>
+                {L.toolCall} <code>{ev.name}</code>
               </span>
             )}
             {ev.type === "tool_result" && (
               <span>
-                Result <code>{ev.name}</code>
+                {L.toolResult} <code>{ev.name}</code>
               </span>
             )}
             {ev.type === "decision" && (
               <span>
-                Decision: <b>{RESOLUTION_LABEL[ev.resolution] || ev.resolution}</b>
+                {L.decision} <b>{L.resolution[ev.resolution] || ev.resolution}</b>
               </span>
             )}
             {ev.type === "info" && <span className="node-name">{ev.name}</span>}
-            {ev.type === "error" && <span>Error</span>}
+            {ev.type === "error" && <span>{L.error}</span>}
           </div>
 
           {ev.type === "tool_call" && (

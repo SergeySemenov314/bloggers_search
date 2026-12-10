@@ -37,15 +37,18 @@ def sse(gen):
 
 class AnalyzeRequest(BaseModel):
     model: str = "claude-haiku-4-5"
+    lang: str = "en"
 
 
 class SearchRequest(BaseModel):
     model: str = "claude-haiku-4-5"
+    lang: str = "en"
     portrait: str | None = None  # портрет из этапа 1 (если уже получен)
 
 
 class OffersRequest(BaseModel):
     model: str = "claude-haiku-4-5"
+    lang: str = "en"
     bloggers: str | None = None  # результат этапа 2 (отобранные блогеры)
     brief: str | None = None     # бриф бренда и условия бартера
 
@@ -62,7 +65,7 @@ def list_agents():
 @app.post("/api/agents/analyze/stream")
 def analyze_stream(req: AnalyzeRequest):
     return StreamingResponse(
-        sse(analyze.run(req.model)),
+        sse(analyze.run(req.model, req.lang)),
         media_type="text/event-stream",
     )
 
@@ -70,7 +73,7 @@ def analyze_stream(req: AnalyzeRequest):
 @app.post("/api/agents/search/stream")
 def search_stream(req: SearchRequest):
     return StreamingResponse(
-        sse(search.run(req.model, req.portrait)),
+        sse(search.run(req.model, req.portrait, req.lang)),
         media_type="text/event-stream",
     )
 
@@ -78,7 +81,7 @@ def search_stream(req: SearchRequest):
 @app.post("/api/agents/offers/stream")
 def offers_stream(req: OffersRequest):
     return StreamingResponse(
-        sse(offers.run(req.model, req.bloggers, req.brief)),
+        sse(offers.run(req.model, req.bloggers, req.brief, req.lang)),
         media_type="text/event-stream",
     )
 

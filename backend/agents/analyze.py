@@ -11,7 +11,7 @@ import time
 
 import anthropic
 
-from prompts import ANALYZE_SYSTEM, ANALYZE_USER
+import prompts
 from services.sheet import fetch_handles
 from services.instagram import fetch_profile, LOGGED_IN
 from services import apify
@@ -116,7 +116,8 @@ def _collect_instaloader(handles):
     yield ("collected", collected)
 
 
-def run(model: str):
+def run(model: str, lang: str = "en"):
+    P = prompts.pack(lang)
     """Генератор событий трейса этапа 1."""
     sheet_id = os.environ.get("SHEET_ID", "")
     sheet_gid = os.environ.get("SHEET_GID", "0")
@@ -157,27 +158,30 @@ def run(model: str):
 
     # 3. Синтез портрета через Claude
     yield {"type": "node", "name": "Building ideal blogger profile (Claude)"}
-    user_prompt = ANALYZE_USER.format(
+    user_prompt = P.ANALYZE_USER.format(
         collected=len(collected), total=len(handles),
         profiles=_format_profiles(collected),
     )
-    yield {"type": "info", "name": "📋 System prompt", "text": ANALYZE_SYSTEM}
+    yield {"type": "info", "name": "📋 System prompt", "text": P.ANALYZE_SYSTEM}
     yield {"type": "info", "name": "📋 User prompt", "text": user_prompt}
     try:
-        report, usage = synthesize_portrait(model, collected, len(handles))
+        report, usage = synthesize_portrait(model, collected, len(handles), lang)
     except Exception as e:  # noqa: BLE001
         yield {"type": "error", "message": f"Claude API error: {e}"}
         return
     yield {"type": "final", "report": report, "usage": usage}
 
 
-def synthesize_portrait(model, collected, total):
+def synthesize_portrait(model, collected, total, lang: str = "en"):
     """Один вызов Claude → «портрет». Стриминг + таймаут, чтобы не зависало.
-    Переиспользуется этапом 2, если портрет не передан из интерфейса."""
+    Переиспользуется этапом 2, если портрет не передан из интерфейса.
+
+    Язык передаётся явно: функция верхнего уровня и промпты из run() ей не видны."""
+    P = prompts.pack(lang)
     client = anthropic.Anthropic(
         api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=90.0, max_retries=1
     )
-    user_prompt = ANALYZE_USER.format(
+    user_prompt = P.ANALYZE_USER.format(
         collected=len(collected),
         total=total,
         profiles=_format_profiles(collected),
@@ -185,7 +189,7 @@ def synthesize_portrait(model, collected, total):
     with client.messages.stream(
         model=model,
         max_tokens=2000,
-        system=ANALYZE_SYSTEM,
+        system=P.ANALYZE_SYSTEM,
         messages=[{"role": "user", "content": user_prompt}],
     ) as stream:
         msg = stream.get_final_message()

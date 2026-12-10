@@ -62,24 +62,24 @@ async function streamAgent(path, body, onEvent) {
 }
 
 // Этап 1 — агент «Анализ базы»
-export function streamAnalyze({ model }, onEvent) {
-  return streamAgent("/agents/analyze/stream", { model }, onEvent);
+export function streamAnalyze({ model, lang }, onEvent) {
+  return streamAgent("/agents/analyze/stream", { model, lang }, onEvent);
 }
 
 // Этап 2 — агент «Поиск новых» (портрет из этапа 1 передаём, если есть)
-export function streamSearch({ model, portrait }, onEvent) {
+export function streamSearch({ model, portrait, lang }, onEvent) {
   return streamAgent(
     "/agents/search/stream",
-    { model, portrait: portrait || null },
+    { model, portrait: portrait || null, lang },
     onEvent
   );
 }
 
 // Этап 3 — агент «Офферы» (блогеры из этапа 2 + бриф бренда)
-export function streamOffers({ model, bloggers, brief }, onEvent) {
+export function streamOffers({ model, bloggers, brief, lang }, onEvent) {
   return streamAgent(
     "/agents/offers/stream",
-    { model, bloggers: bloggers || null, brief: brief || null },
+    { model, bloggers: bloggers || null, brief: brief || null, lang },
     onEvent
   );
 }

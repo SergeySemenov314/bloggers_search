@@ -10,27 +10,16 @@ import {
 import TraceView from "./components/TraceView.jsx";
 
 // модель зафиксирована на Haiku 4.5 (дёшево); выбор модели в интерфейсе убран
+import { LangProvider, useLang } from "./i18n";
+import LangSwitch from "./components/LangSwitch";
+
 const MODEL = "claude-haiku-4-5";
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1LANaO1y2yOw32rIDTKsQ47q0KplnmPwf1FJlARLTBuw/edit?gid=0#gid=0";
-const numberFormat = new Intl.NumberFormat("ru-RU");
-const costFormat = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 5, maximumFractionDigits: 5 });
-
-const AGENTS = [
-  { id: "analyze", name: "🔍 Analyze database" },
-  { id: "search", name: "🧭 Find new bloggers" },
-  { id: "offers", name: "✉️ Outreach messages" },
-];
-
-const RESULT_TITLE = {
-  analyze: "Ideal blogger profile",
-  search: "Selected bloggers",
-  offers: "Outreach messages",
-};
-
-// Бриф бренда по умолчанию (можно править прямо в интерфейсе).
-const DEFAULT_BRIEF = `Brand: Women's clothing sold on Wildberries.
-Style: Feminine, elegant outfits — matching sets, shorts, skirts, tops, corsets, linen, tweed, and satin. European aesthetic and clean presentation. Price range: 1 500–4 500 ₽.
-Barter: We send a set of the blogger's choice (1–2 items from the current collection) free of charge in exchange for 1 Reel and 2 Stories tagging the brand account and including product codes. The blogger keeps the clothes.`;
+// Числа и стоимость форматируются по выбранному языку.
+const makeFormats = (locale) => ({
+  numberFormat: new Intl.NumberFormat(locale),
+  costFormat: new Intl.NumberFormat(locale, { minimumFractionDigits: 5, maximumFractionDigits: 5 }),
+});
 
 // ссылки в результатах открываем в новой вкладке (node из props отбрасываем —
 // это служебное поле react-markdown, в DOM ему не место)
@@ -66,12 +55,14 @@ const loadSaved = () => {
   }
 };
 
-export default function App() {
+function AppInner() {
+  const { t, lang } = useLang();
+  const { numberFormat, costFormat } = makeFormats(t("locale"));
   const saved = loadSaved();
 
   const [agent, setAgent] = useState("analyze");
   const model = MODEL;
-  const [brief, setBrief] = useState(saved.brief ?? DEFAULT_BRIEF);
+  const [brief, setBrief] = useState(saved.brief ?? t("defaultBrief"));
 
   // какой этап сейчас выполняется (null — ничего) и какие уже завершены
   const [runningAgent, setRunningAgent] = useState(null);
@@ -124,6 +115,7 @@ export default function App() {
 
   // Прогон одного этапа: стримит, пишет состояние, возвращает итоговый отчёт.
   function runStage(a, extra) {
+    // lang собирается вместе с остальными параметрами и уходит в API
     setRunningAgent(a);
     setTraces((t) => ({ ...t, [a]: [] }));
     setUsages((u) => ({ ...u, [a]: null }));
@@ -146,10 +138,10 @@ export default function App() {
     };
 
     let call;
-    if (a === "analyze") call = streamAnalyze({ model }, onEvent);
+    if (a === "analyze") call = streamAnalyze({ model, lang }, onEvent);
     else if (a === "search")
-      call = streamSearch({ model, portrait: extra.portrait }, onEvent);
-    else call = streamOffers({ model, bloggers: extra.bloggers, brief }, onEvent);
+      call = streamSearch({ model, portrait: extra.portrait, lang }, onEvent);
+    else call = streamOffers({ model, bloggers: extra.bloggers, brief, lang }, onEvent);
 
     return call
       .catch((e) => {
@@ -209,21 +201,22 @@ export default function App() {
   return (
     <>
       <header className="header">
+        <LangSwitch style={{ position: "fixed", top: 14, right: 14, zIndex: 50 }} />
         <span className="header-emoji">🔍</span>
         <div className="header-text">
-          <h1>Find bloggers for barter partnerships</h1>
-          <p className="muted">Analyze database → find similar bloggers → draft outreach</p>
+          <h1>{t("title")}</h1>
+          <p className="muted">{t("subtitle")}</p>
         </div>
       </header>
 
       <div className="app">
         <section className="source-card" aria-label="Blogger source">
           <div>
-            <h2>Source: Google Sheet</h2>
-            <p>Bloggers in the starting database are taken from this spreadsheet.</p>
+            <h2>{t("sourceTitle")}</h2>
+            <p>{t("sourceHint")}</p>
           </div>
           <a href={SHEET_URL} target="_blank" rel="noopener noreferrer">
-            Open Google Sheet <span aria-hidden="true">↗</span>
+            {t("openSheet")} <span aria-hidden="true">↗</span>
           </a>
         </section>
 
@@ -233,10 +226,10 @@ export default function App() {
             {running ? (
               <>
                 <span className="spinner" />
-                Running…
+                {t("running")}
               </>
             ) : (
-              "▶ Run all stages"
+              t("runAll")
             )}
           </button>
         </div>
@@ -244,7 +237,7 @@ export default function App() {
         {/* Вкладки: активная подсвечена, завершённые — зелёные. Не сбрасывают
             результаты; во время прогона переключаются автоматически. */}
         <div className="tabs">
-          {AGENTS.map((a) => (
+          {t("agents").map((a) => (
             <button
               key={a.id}
               className={
@@ -265,32 +258,30 @@ export default function App() {
           <aside className="panel controls">
             {agent === "analyze" && (
               <>
-                <h2>🔍 Analyze database</h2>
+                <h2>{t("analyzeTitle")}</h2>
                 <p className="muted small">
-                  Collects profile data from the source Google Sheet via Apify to
-                  build an ideal blogger profile.
+                  {t("analyzeHint")}
                 </p>
               </>
             )}
 
             {agent === "search" && (
               <>
-                <h2>🧭 Find new bloggers</h2>
+                <h2>{t("searchTitle")}</h2>
                 <p className="muted small">
-                  Uses the profile from stage 1 to find similar bloggers through
-                  niche hashtags and selects the 5 best matches with reasons.
+                  {t("searchHint")}
                 </p>
               </>
             )}
 
             {agent === "offers" && (
               <>
-                <h2>✉️ Outreach messages</h2>
+                <h2>{t("offersTitle")}</h2>
                 <p className="muted small">
-                  Drafts a personal barter message for each blogger selected in stage 2.
+                  {t("offersHint")}
                 </p>
                 <label>
-                  Brand brief and barter terms
+                  {t("briefLabel")}
                   <textarea
                     rows="8"
                     value={brief}
@@ -299,7 +290,7 @@ export default function App() {
                 </label>
                 {canRetryOffers && (
                   <button className="run-btn" onClick={regenerateOffers} disabled={running}>
-                    Regenerate English messages
+                    {t("regenerate")}
                   </button>
                 )}
               </>
@@ -308,11 +299,11 @@ export default function App() {
             {usage && (
               <div className="usage">
                 <div>
-                  Tokens: <b>{numberFormat.format(usage.input_tokens)}</b> input /{" "}
-                  <b>{numberFormat.format(usage.output_tokens)}</b> output
+                  {t("tokens")} <b>{numberFormat.format(usage.input_tokens)}</b> {t("tokensIn")} /{" "}
+                  <b>{numberFormat.format(usage.output_tokens)}</b> {t("tokensOut")}
                 </div>
                 <div>
-                  Stage cost: <b>${costFormat.format(cost)}</b>
+                  {t("stageCost")} <b>${costFormat.format(cost)}</b>
                 </div>
               </div>
             )}
@@ -320,13 +311,13 @@ export default function App() {
 
           {/* Трейс шагов */}
           <section className="panel">
-            <h2>Agent activity</h2>
+            <h2>{t("traceTitle")}</h2>
             <TraceView trace={trace} running={runningAgent === agent} />
           </section>
 
           {/* Итог */}
           <section className="panel report-panel">
-            <h2>{RESULT_TITLE[agent]}</h2>
+            <h2>{t("resultTitle")[agent]}</h2>
             {error && <div className="error">⚠ {error}</div>}
             {result ? (
               <div className="markdown">
@@ -335,11 +326,19 @@ export default function App() {
                 </ReactMarkdown>
               </div>
             ) : (
-              !error && <p className="muted">The result will appear here.</p>
+              !error && <p className="muted">{t("resultPlaceholder")}</p>
             )}
           </section>
         </div>
       </div>
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AppInner />
+    </LangProvider>
   );
 }

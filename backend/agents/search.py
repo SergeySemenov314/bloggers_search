@@ -10,7 +10,7 @@ from collections import Counter
 
 import anthropic
 
-from prompts import SEARCH_SYSTEM, SEARCH_USER
+import prompts
 from services.sheet import fetch_handles
 from services import apify
 from agents.analyze import _format_profiles, _ru_number, synthesize_portrait
@@ -55,7 +55,8 @@ def _candidates_from_posts(posts, exclude: set) -> Counter:
     return counter
 
 
-def run(model: str, portrait: str | None = None):
+def run(model: str, portrait: str | None = None, lang: str = "en"):
+    P = prompts.pack(lang)
     """Генератор событий трейса этапа 2."""
     sheet_id = os.environ.get("SHEET_ID", "")
     sheet_gid = os.environ.get("SHEET_GID", "0")
@@ -167,7 +168,7 @@ def run(model: str, portrait: str | None = None):
     if not portrait or not portrait.strip():
         yield {"type": "node", "name": "No profile supplied; building one"}
         try:
-            portrait, _ = synthesize_portrait(model, base_ok, len(handles))
+            portrait, _ = synthesize_portrait(model, base_ok, len(handles), lang)
         except Exception as e:  # noqa: BLE001
             yield {"type": "error", "message": f"Claude error (profile): {e}"}
             return
@@ -177,17 +178,17 @@ def run(model: str, portrait: str | None = None):
     client = anthropic.Anthropic(
         api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=90.0, max_retries=1
     )
-    user_prompt = SEARCH_USER.format(
+    user_prompt = P.SEARCH_USER.format(
         portrait=portrait.strip(),
         candidates=_format_profiles(candidates),
     )
-    yield {"type": "info", "name": "📋 System prompt", "text": SEARCH_SYSTEM}
+    yield {"type": "info", "name": "📋 System prompt", "text": P.SEARCH_SYSTEM}
     yield {"type": "info", "name": "📋 User prompt", "text": user_prompt}
     try:
         with client.messages.stream(
             model=model,
             max_tokens=2500,
-            system=SEARCH_SYSTEM,
+            system=P.SEARCH_SYSTEM,
             messages=[{"role": "user", "content": user_prompt}],
         ) as stream:
             msg = stream.get_final_message()

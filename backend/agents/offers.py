@@ -10,12 +10,7 @@ import re
 
 import anthropic
 
-from prompts import (
-    OFFERS_SYSTEM,
-    OFFERS_USER,
-    OFFERS_TRANSLATE_SYSTEM,
-    OFFERS_TRANSLATE_USER,
-)
+import prompts
 
 
 _CYRILLIC = re.compile(r"[А-Яа-яЁё]")
@@ -30,7 +25,8 @@ def _usage(msg):
     }
 
 
-def run(model: str, bloggers: str | None = None, brief: str | None = None):
+def run(model: str, bloggers: str | None = None, brief: str | None = None, lang: str = "en"):
+    P = prompts.pack(lang)
     """Генератор событий трейса этапа 3."""
     if not bloggers or not bloggers.strip():
         yield {"type": "error", "message": "No selected bloggers. Run stage 2, "
@@ -44,14 +40,14 @@ def run(model: str, bloggers: str | None = None, brief: str | None = None):
     client = anthropic.Anthropic(
         api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=90.0, max_retries=1
     )
-    user_prompt = OFFERS_USER.format(brief=brief.strip(), bloggers=bloggers.strip())
-    yield {"type": "info", "name": "📋 System prompt", "text": OFFERS_SYSTEM}
+    user_prompt = P.OFFERS_USER.format(brief=brief.strip(), bloggers=bloggers.strip())
+    yield {"type": "info", "name": "📋 System prompt", "text": P.OFFERS_SYSTEM}
     yield {"type": "info", "name": "📋 User prompt", "text": user_prompt}
     try:
         with client.messages.stream(
             model=model,
             max_tokens=2500,
-            system=OFFERS_SYSTEM,
+            system=P.OFFERS_SYSTEM,
             messages=[{"role": "user", "content": user_prompt}],
         ) as stream:
             msg = stream.get_final_message()
@@ -61,15 +57,15 @@ def run(model: str, bloggers: str | None = None, brief: str | None = None):
 
     report = "".join(b.text for b in msg.content if b.type == "text")
     usage = _usage(msg)
-    if _CYRILLIC.search(report):
+    if P.lang == "en" and _CYRILLIC.search(report):
         yield {"type": "info", "name": "English language check",
                "text": "The draft contains Russian text; rewriting it in English."}
         try:
             with client.messages.stream(
                 model=model,
                 max_tokens=3000,
-                system=OFFERS_TRANSLATE_SYSTEM,
-                messages=[{"role": "user", "content": OFFERS_TRANSLATE_USER.format(report=report)}],
+                system=P.OFFERS_TRANSLATE_SYSTEM,
+                messages=[{"role": "user", "content": P.OFFERS_TRANSLATE_USER.format(report=report)}],
             ) as stream:
                 translated = stream.get_final_message()
         except Exception as e:  # noqa: BLE001
