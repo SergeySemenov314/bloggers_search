@@ -23,3 +23,6 @@ backend/.shown_candidates.json
 # ОС
 .DS_Store
 Thumbs.db
+
+# Vite build output
+frontend/dist/
